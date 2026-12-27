@@ -1,0 +1,10 @@
+# App server configuration.
+# This file is loaded by the Go server (see: go run ./cmd -config ../config.toml).
+# Empty values fall back to built-in defaults.
+
+[server]
+# Examples: ":8080", "127.0.0.1:8080". Default: ":8080".
+address = "127.0.0.1:8080"
+
+[storage]
+dir = "storage"
