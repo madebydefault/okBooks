@@ -8,3 +8,7 @@ address = "127.0.0.1:8080"
 
 [storage]
 dir = "storage"
+
+[data]
+# Directory for app data (e.g. metadata DB). Default: "data" (resolved relative to this file).
+dir = "data"
