@@ -1,4 +1,4 @@
-# App server configuration.
+# okBook server configuration.
 # This file is loaded by the Go server (see: go run ./cmd -config ../config.toml).
 # Empty values fall back to built-in defaults.
 
@@ -10,5 +10,14 @@ address = "127.0.0.1:8080"
 dir = "storage"
 
 [data]
-# Directory for app data (e.g. metadata DB). Default: "data" (resolved relative to this file).
+# Directory for app data. Default: "data" (resolved relative to this file).
 dir = "data"
+
+[database]
+# SQLite database path. Default: "db/okbook.db" (resolved relative to this file).
+path = "db/okbook.db"
+
+[database.pool]
+max_open_conns = 1
+max_idle_conns = 1
+conn_max_lifetime = "0s"

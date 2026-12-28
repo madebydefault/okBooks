@@ -8,6 +8,7 @@ import (
 
 	"server/internal/appinit"
 	"server/internal/config"
+	"server/internal/database"
 )
 
 type Message struct {
@@ -39,10 +40,16 @@ func main() {
 		log.Fatalf("init runtime dirs: %v", err)
 	}
 
+	db, err := database.Open(cfg)
+	if err != nil {
+		log.Fatalf("init database: %v", err)
+	}
+	defer db.Close()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", hello)
 
-	log.Printf("config loaded (storage dir: %s, data dir: %s)", cfg.Storage.Dir, cfg.Data.Dir)
+	log.Printf("config loaded (storage dir: %s, data dir: %s, db: %s)", cfg.Storage.Dir, cfg.Data.Dir, cfg.Database.Path)
 	log.Printf("listening on http://%s", cfg.Server.Address)
 	log.Fatal(http.ListenAndServe(cfg.Server.Address, mux))
 }

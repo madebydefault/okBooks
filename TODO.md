@@ -20,3 +20,6 @@ features:
 2. edit the book label name description and color and genre and cover if possible or note...
 3. fast search engine i make it from scratch
 3. Make it lightweight as possible for fast web server run.
+
+4. Runtime init cleanup:
+- Align startup/init directory handling with SQLite: decide whether to keep `data/` or replace it with `db/` in `core/internal/appinit`/config, and make runtime dir checks consistent (DB dir is currently created by `core/internal/database.Open()`).
