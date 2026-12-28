@@ -9,10 +9,6 @@ address = "127.0.0.1:8080"
 [storage]
 dir = "storage"
 
-[data]
-# Directory for app data. Default: "data" (resolved relative to this file).
-dir = "data"
-
 [database]
 # SQLite database path. Default: "db/okbook.db" (resolved relative to this file).
 path = "db/okbook.db"

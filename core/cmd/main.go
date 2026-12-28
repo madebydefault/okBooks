@@ -49,7 +49,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", hello)
 
-	log.Printf("config loaded (storage dir: %s, data dir: %s, db: %s)", cfg.Storage.Dir, cfg.Data.Dir, cfg.Database.Path)
+	log.Printf("config loaded (storage dir: %s, db: %s)", cfg.Storage.Dir, cfg.Database.Path)
 	log.Printf("listening on http://%s", cfg.Server.Address)
 	log.Fatal(http.ListenAndServe(cfg.Server.Address, mux))
 }

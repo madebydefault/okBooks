@@ -10,16 +10,18 @@ import (
 
 func TestEnsureRuntimeDirs_CreatesMissing(t *testing.T) {
 	root := t.TempDir()
+	dbPath := filepath.Join(root, "customdb", "okbook.db")
 	cfg := config.Config{
-		Storage: config.StorageConfig{Dir: filepath.Join(root, "storage")},
-		Data:    config.DataConfig{Dir: filepath.Join(root, "data")},
+		Storage:  config.StorageConfig{Dir: filepath.Join(root, "storage")},
+		Database: config.DatabaseConfig{Path: dbPath},
 	}
 
 	if err := EnsureRuntimeDirs(cfg); err != nil {
 		t.Fatalf("EnsureRuntimeDirs() error: %v", err)
 	}
 
-	for _, dir := range []string{cfg.Storage.Dir, cfg.Data.Dir} {
+	wantDirs := []string{cfg.Storage.Dir, filepath.Dir(dbPath)}
+	for _, dir := range wantDirs {
 		info, err := os.Stat(dir)
 		if err != nil {
 			t.Fatalf("stat %q: %v", dir, err)
@@ -33,17 +35,17 @@ func TestEnsureRuntimeDirs_CreatesMissing(t *testing.T) {
 func TestEnsureRuntimeDirs_ExistingDirsOk(t *testing.T) {
 	root := t.TempDir()
 	storage := filepath.Join(root, "storage")
-	data := filepath.Join(root, "data")
+	dbDir := filepath.Join(root, "db")
 	if err := os.MkdirAll(storage, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(data, 0o755); err != nil {
+	if err := os.MkdirAll(dbDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	cfg := config.Config{
-		Storage: config.StorageConfig{Dir: storage},
-		Data:    config.DataConfig{Dir: data},
+		Storage:  config.StorageConfig{Dir: storage},
+		Database: config.DatabaseConfig{Path: filepath.Join(dbDir, "okbook.db")},
 	}
 	if err := EnsureRuntimeDirs(cfg); err != nil {
 		t.Fatalf("EnsureRuntimeDirs() error: %v", err)
@@ -58,8 +60,8 @@ func TestEnsureRuntimeDirs_PathIsFile(t *testing.T) {
 	}
 
 	cfg := config.Config{
-		Storage: config.StorageConfig{Dir: storageFile},
-		Data:    config.DataConfig{Dir: filepath.Join(root, "data")},
+		Storage:  config.StorageConfig{Dir: storageFile},
+		Database: config.DatabaseConfig{Path: filepath.Join(root, "db", "okbook.db")},
 	}
 	if err := EnsureRuntimeDirs(cfg); err == nil {
 		t.Fatal("expected error when storage path is a file")

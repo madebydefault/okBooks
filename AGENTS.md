@@ -3,8 +3,8 @@
 ## Project layout (early scaffold)
 - `web/`: React 19 + TypeScript + Vite frontend (default Vite template; not yet wired to backend). Entry: `web/src/main.tsx` -> `web/src/App.tsx`.
 - `core/`: Go module (`server`, go 1.27.4) backend for okBook. Entry: `core/cmd/main.go`. Config lives in `core/internal/config` and is loaded from root `config.toml` (`-config` flag; default resolves upward from CWD, so it works from `core/` or repo root).
-- `db/`: SQLite database files (runtime; gitignored).
-- `storage/` and `data/` exist locally but are gitignored (`.gitignore`); treat as runtime dirs, not source.
+- `db/`: SQLite database files (runtime; gitignored). The DB directory is derived from `database.path` in `config.toml`.
+- `storage/` exists locally but is gitignored (`.gitignore`); treat as a runtime dir, not source.
 - `config.toml` (repo root) is server-only TOML config; empty values fall back to defaults. Keep it at repo root (do not move into `core/`).
 
 ## Commands

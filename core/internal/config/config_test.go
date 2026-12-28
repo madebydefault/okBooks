@@ -43,9 +43,6 @@ address = ""
 [storage]
 dir = ""
 
-[data]
-dir = ""
-
 [database]
 path = ""
 
@@ -66,10 +63,6 @@ conn_max_lifetime = ""
 	wantStorage := filepath.Join(dir, "storage")
 	if cfg.Storage.Dir != wantStorage {
 		t.Fatalf("storage dir = %q, want %q", cfg.Storage.Dir, wantStorage)
-	}
-	wantData := filepath.Join(dir, "data")
-	if cfg.Data.Dir != wantData {
-		t.Fatalf("data dir = %q, want %q", cfg.Data.Dir, wantData)
 	}
 	wantDB := filepath.Join(dir, "db", "okbook.db")
 	if cfg.Database.Path != wantDB {
@@ -163,9 +156,6 @@ address = ":8080"
 
 [storage]
 dir = "storage"
-
-[data]
-dir = "data"
 
 [database]
 path = "db/okbook.db"

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	"server/internal/config"
 )
@@ -16,7 +17,7 @@ func EnsureRuntimeDirs(cfg config.Config) error {
 		path string
 	}{
 		{name: "storage", path: cfg.Storage.Dir},
-		{name: "data", path: cfg.Data.Dir},
+		{name: "database", path: filepath.Dir(cfg.Database.Path)},
 	}
 
 	for _, d := range dirs {

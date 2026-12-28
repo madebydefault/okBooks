@@ -23,7 +23,6 @@ const (
 type Config struct {
 	Server   ServerConfig   `toml:"server"`
 	Storage  StorageConfig  `toml:"storage"`
-	Data     DataConfig     `toml:"data"`
 	Database DatabaseConfig `toml:"database"`
 }
 
@@ -32,10 +31,6 @@ type ServerConfig struct {
 }
 
 type StorageConfig struct {
-	Dir string `toml:"dir"`
-}
-
-type DataConfig struct {
 	Dir string `toml:"dir"`
 }
 
@@ -94,9 +89,6 @@ func Default() Config {
 		Storage: StorageConfig{
 			Dir: "storage",
 		},
-		Data: DataConfig{
-			Dir: "data",
-		},
 		Database: DatabaseConfig{
 			Path: DefaultDBPath,
 			Pool: DatabasePoolConfig{
@@ -110,8 +102,8 @@ func Default() Config {
 }
 
 // Load reads configuration from a TOML file at path.
-// Empty string values fall back to defaults. Relative storage.dir is resolved
-// against the config file's directory.
+// Empty string values fall back to defaults. Relative storage.dir and
+// database.path are resolved against the config file's directory.
 func Load(path string) (Config, error) {
 	resolved, err := ResolvePath(path)
 	if err != nil {
@@ -151,9 +143,6 @@ func (c *Config) applyDefaults() {
 	if strings.TrimSpace(c.Storage.Dir) == "" {
 		c.Storage.Dir = "storage"
 	}
-	if strings.TrimSpace(c.Data.Dir) == "" {
-		c.Data.Dir = "data"
-	}
 	if strings.TrimSpace(c.Database.Path) == "" {
 		c.Database.Path = DefaultDBPath
 	}
@@ -173,7 +162,6 @@ func (c *Config) applyDefaults() {
 func (c *Config) normalizeAndValidate(configDir string) error {
 	c.Server.Address = strings.TrimSpace(c.Server.Address)
 	c.Storage.Dir = strings.TrimSpace(c.Storage.Dir)
-	c.Data.Dir = strings.TrimSpace(c.Data.Dir)
 	c.Database.Path = strings.TrimSpace(c.Database.Path)
 	c.Database.Pool.ConnMaxLifetime = strings.TrimSpace(c.Database.Pool.ConnMaxLifetime)
 
@@ -186,9 +174,6 @@ func (c *Config) normalizeAndValidate(configDir string) error {
 	if c.Storage.Dir == "" {
 		return errors.New("storage.dir must not be empty")
 	}
-	if c.Data.Dir == "" {
-		return errors.New("data.dir must not be empty")
-	}
 	if c.Database.Path == "" {
 		return errors.New("database.path must not be empty")
 	}
@@ -197,11 +182,6 @@ func (c *Config) normalizeAndValidate(configDir string) error {
 		c.Storage.Dir = filepath.Clean(filepath.Join(configDir, c.Storage.Dir))
 	} else {
 		c.Storage.Dir = filepath.Clean(c.Storage.Dir)
-	}
-	if !filepath.IsAbs(c.Data.Dir) {
-		c.Data.Dir = filepath.Clean(filepath.Join(configDir, c.Data.Dir))
-	} else {
-		c.Data.Dir = filepath.Clean(c.Data.Dir)
 	}
 	if !filepath.IsAbs(c.Database.Path) {
 		c.Database.Path = filepath.Clean(filepath.Join(configDir, c.Database.Path))
