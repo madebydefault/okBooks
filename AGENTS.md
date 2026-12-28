@@ -2,9 +2,10 @@
 
 ## Project layout (early scaffold)
 - `web/`: React 19 + TypeScript + Vite frontend (default Vite template; not yet wired to backend). Entry: `web/src/main.tsx` -> `web/src/App.tsx`.
-- `server/`: Go module (`server`, go 1.27.4) HTTP backend. Entry: `server/cmd/main.go` (minimal stub: `GET /hello/{name}` on configured address). Server config lives in `server/internal/config` and is loaded from root `config.toml` (`-config` flag; default resolves upward from CWD, so it works from `server/` or repo root).
+- `core/`: Go module (`server`, go 1.27.4) backend for okBook. Entry: `core/cmd/main.go`. Config lives in `core/internal/config` and is loaded from root `config.toml` (`-config` flag; default resolves upward from CWD, so it works from `core/` or repo root).
+- `db/`: SQLite database files (runtime; gitignored).
 - `storage/` and `data/` exist locally but are gitignored (`.gitignore`); treat as runtime dirs, not source.
-- `config.toml` (repo root) is server-only TOML config; empty values fall back to defaults. Keep it at repo root (do not move into `server/`).
+- `config.toml` (repo root) is server-only TOML config; empty values fall back to defaults. Keep it at repo root (do not move into `core/`).
 
 ## Commands
 Run commands from the component directory (no root task runner/Makefile/CI).
@@ -17,13 +18,13 @@ Run commands from the component directory (no root task runner/Makefile/CI).
 - Preview build: `npm run preview`
 - No test script is configured.
 
-### Server (`server/`)
-- Run: `go run ./cmd` (from `server/`)
+### Backend (`core/`)
+- Run: `go run ./cmd` (from `core/`)
 - Build/check: `go build ./...`
-- Test: `go test ./...` (no tests yet)
+- Test: `go test ./...`
 - Format/vet as usual: `gofmt` / `go vet ./...`
 
 ## Working notes
 - `README.md` is aspirational/rough notes (planned features/stack), not a verified spec of implemented behavior. Trust code/config over README when they conflict.
 - No `.github` workflows, no pre-commit hooks, no existing agent-instruction files (`CLAUDE.md`/Cursor rules) were found.
-- When adding real features, keep the intended split in mind: web UI in `web/`, backend/API and book/file logic in `server/`.
+- When adding real features, keep the intended split in mind: web UI in `web/`, backend/API and book/file logic in `core/`.

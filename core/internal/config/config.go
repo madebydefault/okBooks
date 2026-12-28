@@ -6,16 +6,25 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
 
-const DefaultAddress = ":8080"
+const (
+	DefaultAddress = ":8080"
+	DefaultDBPath  = "db/okbook.db"
+
+	DefaultDBMaxOpenConns    = 1
+	DefaultDBMaxIdleConns    = 1
+	DefaultDBConnMaxLifetime = "0s"
+)
 
 type Config struct {
-	Server  ServerConfig  `toml:"server"`
-	Storage StorageConfig `toml:"storage"`
-	Data    DataConfig    `toml:"data"`
+	Server   ServerConfig   `toml:"server"`
+	Storage  StorageConfig  `toml:"storage"`
+	Data     DataConfig     `toml:"data"`
+	Database DatabaseConfig `toml:"database"`
 }
 
 type ServerConfig struct {
@@ -30,8 +39,54 @@ type DataConfig struct {
 	Dir string `toml:"dir"`
 }
 
+type DatabaseConfig struct {
+	Path string             `toml:"path"`
+	Pool DatabasePoolConfig `toml:"pool"`
+}
+
+type DatabasePoolConfig struct {
+	MaxOpenConns    *int   `toml:"max_open_conns"`
+	MaxIdleConns    *int   `toml:"max_idle_conns"`
+	ConnMaxLifetime string `toml:"conn_max_lifetime"`
+
+	// ConnMaxLifetimeDuration is the parsed value of ConnMaxLifetime.
+	// It is populated during config load/validation.
+	ConnMaxLifetimeDuration time.Duration `toml:"-"`
+}
+
+// MaxOpenConnsValue returns the configured value or the default when unset.
+func (p DatabasePoolConfig) MaxOpenConnsValue() int {
+	if p.MaxOpenConns == nil {
+		return DefaultDBMaxOpenConns
+	}
+	return *p.MaxOpenConns
+}
+
+// MaxIdleConnsValue returns the configured value or the default when unset.
+func (p DatabasePoolConfig) MaxIdleConnsValue() int {
+	if p.MaxIdleConns == nil {
+		return DefaultDBMaxIdleConns
+	}
+	return *p.MaxIdleConns
+}
+
+// ConnMaxLifetimeValue returns the configured duration or the default when unset/invalid.
+func (p DatabasePoolConfig) ConnMaxLifetimeValue() time.Duration {
+	s := strings.TrimSpace(p.ConnMaxLifetime)
+	if s == "" {
+		s = DefaultDBConnMaxLifetime
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		d, _ = time.ParseDuration(DefaultDBConnMaxLifetime)
+	}
+	return d
+}
+
 // Default returns a Config with safe defaults.
 func Default() Config {
+	maxOpen := DefaultDBMaxOpenConns
+	maxIdle := DefaultDBMaxIdleConns
 	return Config{
 		Server: ServerConfig{
 			Address: DefaultAddress,
@@ -41,6 +96,15 @@ func Default() Config {
 		},
 		Data: DataConfig{
 			Dir: "data",
+		},
+		Database: DatabaseConfig{
+			Path: DefaultDBPath,
+			Pool: DatabasePoolConfig{
+				MaxOpenConns:            &maxOpen,
+				MaxIdleConns:            &maxIdle,
+				ConnMaxLifetime:         DefaultDBConnMaxLifetime,
+				ConnMaxLifetimeDuration: 0,
+			},
 		},
 	}
 }
@@ -90,12 +154,28 @@ func (c *Config) applyDefaults() {
 	if strings.TrimSpace(c.Data.Dir) == "" {
 		c.Data.Dir = "data"
 	}
+	if strings.TrimSpace(c.Database.Path) == "" {
+		c.Database.Path = DefaultDBPath
+	}
+	if c.Database.Pool.MaxOpenConns == nil {
+		v := DefaultDBMaxOpenConns
+		c.Database.Pool.MaxOpenConns = &v
+	}
+	if c.Database.Pool.MaxIdleConns == nil {
+		v := DefaultDBMaxIdleConns
+		c.Database.Pool.MaxIdleConns = &v
+	}
+	if strings.TrimSpace(c.Database.Pool.ConnMaxLifetime) == "" {
+		c.Database.Pool.ConnMaxLifetime = DefaultDBConnMaxLifetime
+	}
 }
 
 func (c *Config) normalizeAndValidate(configDir string) error {
 	c.Server.Address = strings.TrimSpace(c.Server.Address)
 	c.Storage.Dir = strings.TrimSpace(c.Storage.Dir)
 	c.Data.Dir = strings.TrimSpace(c.Data.Dir)
+	c.Database.Path = strings.TrimSpace(c.Database.Path)
+	c.Database.Pool.ConnMaxLifetime = strings.TrimSpace(c.Database.Pool.ConnMaxLifetime)
 
 	if c.Server.Address == "" {
 		return errors.New("server.address must not be empty")
@@ -109,6 +189,9 @@ func (c *Config) normalizeAndValidate(configDir string) error {
 	if c.Data.Dir == "" {
 		return errors.New("data.dir must not be empty")
 	}
+	if c.Database.Path == "" {
+		return errors.New("database.path must not be empty")
+	}
 
 	if !filepath.IsAbs(c.Storage.Dir) {
 		c.Storage.Dir = filepath.Clean(filepath.Join(configDir, c.Storage.Dir))
@@ -120,6 +203,32 @@ func (c *Config) normalizeAndValidate(configDir string) error {
 	} else {
 		c.Data.Dir = filepath.Clean(c.Data.Dir)
 	}
+	if !filepath.IsAbs(c.Database.Path) {
+		c.Database.Path = filepath.Clean(filepath.Join(configDir, c.Database.Path))
+	} else {
+		c.Database.Path = filepath.Clean(c.Database.Path)
+	}
+
+	maxOpen := *c.Database.Pool.MaxOpenConns
+	maxIdle := *c.Database.Pool.MaxIdleConns
+	if maxOpen < 0 {
+		return errors.New("database.pool.max_open_conns must be >= 0")
+	}
+	if maxIdle < 0 {
+		return errors.New("database.pool.max_idle_conns must be >= 0")
+	}
+	if maxOpen > 0 && maxIdle > maxOpen {
+		return fmt.Errorf("database.pool.max_idle_conns (%d) must not exceed max_open_conns (%d)", maxIdle, maxOpen)
+	}
+
+	d, err := time.ParseDuration(c.Database.Pool.ConnMaxLifetime)
+	if err != nil {
+		return fmt.Errorf("database.pool.conn_max_lifetime: %w", err)
+	}
+	if d < 0 {
+		return errors.New("database.pool.conn_max_lifetime must be >= 0")
+	}
+	c.Database.Pool.ConnMaxLifetimeDuration = d
 
 	return nil
 }

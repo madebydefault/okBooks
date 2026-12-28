@@ -1,2 +1,7 @@
 data/
 storage/
+
+# SQLite database files
+db/*.db
+db/*.db-shm
+db/*.db-wal
