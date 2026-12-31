@@ -36,3 +36,14 @@ type UploadInput struct {
 	Pages    int
 	FilePath string
 }
+
+type UpdateInput struct {
+	Name     string
+	Note     string
+	Year     *int
+	Genre    string
+	Color    string
+	ISBN     string
+	Pages    int
+	FilePath string
+}

@@ -60,7 +60,7 @@ func (h *Handler) Handle(_ context.Context, r slog.Record) error {
 		key := a.Key
 		val := fmt.Sprint(a.Value.Any())
 		switch key {
-		case "op", "book", "isbn", "status", "reason":
+		case "op", "book", "isbn", "status", "reason", "changed":
 			attrs[key] = val
 		default:
 			extras = append(extras, key+"="+val)
@@ -73,6 +73,7 @@ func (h *Handler) Handle(_ context.Context, r slog.Record) error {
 	book := attrs["book"]
 	isbn := attrs["isbn"]
 	reason := attrs["reason"]
+	changed := attrs["changed"]
 
 	levelColor := h.levelColor(r.Level, status)
 	statusColor := h.statusColor(status)
@@ -108,6 +109,10 @@ func (h *Handler) Handle(_ context.Context, r slog.Record) error {
 		}
 		b.WriteString("ISBN: ")
 		b.WriteString(isbn)
+	}
+	if changed != "" {
+		b.WriteString(" | Changed: ")
+		b.WriteString(changed)
 	}
 	if status != "" {
 		b.WriteString(" | Status: ")

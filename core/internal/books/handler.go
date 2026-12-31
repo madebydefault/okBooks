@@ -265,6 +265,310 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Book moved to trash."})
 }
 
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		logBookOp(slog.LevelError, "EDIT", "", "", "FAILED", "invalid book id")
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid book id."})
+		return
+	}
+
+	existing, err := h.Repo.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			logBookOp(slog.LevelError, "EDIT", "", "", "FAILED", "book not found")
+			writeJSON(w, http.StatusNotFound, errorResponse{Error: "Book not found."})
+			return
+		}
+		logBookOp(slog.LevelError, "EDIT", "", "", "FAILED", "database error while loading book")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not load book."})
+		return
+	}
+	if existing.IsDeleted {
+		logBookOp(slog.LevelWarn, "EDIT", existing.Name, existing.ISBN, "WARNING", "book is deleted")
+		writeJSON(w, http.StatusNotFound, errorResponse{Error: "Book not found."})
+		return
+	}
+	if strings.TrimSpace(existing.FilePath) == "" {
+		logBookOp(slog.LevelError, "EDIT", existing.Name, existing.ISBN, "FAILED", "book file location is unknown")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file location is unknown."})
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		logBookOp(slog.LevelError, "EDIT", existing.Name, existing.ISBN, "FAILED", "invalid upload request")
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid upload request. Check the form data and file size."})
+		return
+	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
+
+	name := strings.TrimSpace(r.FormValue("name"))
+	note := r.FormValue("note")
+	yearRaw := r.FormValue("year")
+	genre := strings.TrimSpace(r.FormValue("genre"))
+	color := NormalizeColor(r.FormValue("color"))
+	isbnRaw := r.FormValue("isbn")
+	pagesRaw := r.FormValue("pages")
+
+	if err := ValidateName(name); err != nil {
+		logBookOp(slog.LevelError, "EDIT", name, isbnRaw, "FAILED", err.Error())
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	genreDir, err := GenreToDirName(genre)
+	if err != nil {
+		logBookOp(slog.LevelError, "EDIT", name, isbnRaw, "FAILED", err.Error())
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	isbn := NormalizeISBN(isbnRaw)
+	if err := ValidateISBN(isbn); err != nil {
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", err.Error())
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	year, err := ParseYear(yearRaw)
+	if err != nil {
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", err.Error())
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+	pages, err := ParsePages(pagesRaw)
+	if err != nil {
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", err.Error())
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return
+	}
+
+	exists, err := h.Repo.ExistsByISBNExcludingID(r.Context(), isbn, id)
+	if err != nil {
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "database error while checking duplicates")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not check existing books."})
+		return
+	}
+	if exists {
+		logBookOp(slog.LevelWarn, "EDIT", name, isbn, "WARNING", "duplicate ISBN")
+		writeJSON(w, http.StatusConflict, errorResponse{Error: "A book with this ISBN already exists."})
+		return
+	}
+
+	file, header, fileErr := r.FormFile("file")
+	hasNewFile := false
+	if fileErr == nil {
+		defer file.Close()
+		if header != nil && header.Size > 0 {
+			hasNewFile = true
+		} else if header != nil && strings.TrimSpace(header.Filename) != "" {
+			logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "uploaded file is empty")
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "The uploaded file is empty."})
+			return
+		}
+		// Empty file input (no filename, size 0) is treated as no replacement.
+	} else if !errors.Is(fileErr, http.ErrMissingFile) {
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "invalid uploaded file")
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid uploaded file."})
+		return
+	}
+
+	oldRel := existing.FilePath
+	oldExt := strings.ToLower(filepath.Ext(oldRel))
+	if oldExt == "" {
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "existing book file path is invalid")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file location is invalid."})
+		return
+	}
+
+	newExt := oldExt
+	if hasNewFile {
+		newExt, err = SanitizeFileExt(header.Filename)
+		if err != nil {
+			logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", err.Error())
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: err.Error()})
+			return
+		}
+	}
+
+	newRel, err := BookRelativePath(genreDir, isbn, newExt)
+	if err != nil {
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "invalid book storage path")
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid book storage path."})
+		return
+	}
+
+	cleanupNew := ""
+	backupPath := ""
+	oldRemoved := false
+
+	if hasNewFile {
+		targetDir, err := EnsureGenreDir(h.StorageDir, genreDir)
+		if err != nil {
+			logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "could not prepare storage directory")
+			writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not prepare storage for the book."})
+			return
+		}
+		targetFull, err := ResolvePathWithin(h.StorageDir, newRel)
+		if err != nil {
+			logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "invalid book storage path")
+			writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid book storage path."})
+			return
+		}
+
+		if newRel == oldRel {
+			// Replace in place: keep backup until DB update succeeds.
+			backupFile, err := os.CreateTemp(targetDir, ".backup-*.tmp")
+			if err != nil {
+				logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "could not prepare backup file")
+				writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not update the book file."})
+				return
+			}
+			backupPath = backupFile.Name()
+			backupFile.Close()
+			_ = os.Remove(backupPath)
+			if err := os.Rename(targetFull, backupPath); err != nil {
+				logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "could not back up existing book file")
+				writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not update the book file."})
+				return
+			}
+			if err := SaveFileAtomic(file, targetDir, targetFull); err != nil {
+				_ = os.Rename(backupPath, targetFull)
+				logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "could not store uploaded file")
+				writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not store the uploaded file."})
+				return
+			}
+		} else {
+			// Save new file at new location, keep old file until DB update succeeds.
+			if err := SaveFileAtomic(file, targetDir, targetFull); err != nil {
+				if errors.Is(err, os.ErrExist) {
+					logBookOp(slog.LevelWarn, "EDIT", name, isbn, "WARNING", "book file already exists")
+					writeJSON(w, http.StatusConflict, errorResponse{Error: "A book file already exists at the target location."})
+					return
+				}
+				logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "could not store uploaded file")
+				writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not store the uploaded file."})
+				return
+			}
+			cleanupNew = targetFull
+		}
+	} else if newRel != oldRel {
+		// No new file, but path changed (genre/ISBN changed): move existing file.
+		if _, err := EnsureGenreDir(h.StorageDir, genreDir); err != nil {
+			logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "could not prepare storage directory")
+			writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not prepare storage for the book."})
+			return
+		}
+		if err := MoveFileRel(h.StorageDir, oldRel, h.StorageDir, newRel); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				logBookOp(slog.LevelWarn, "EDIT", name, isbn, "WARNING", "target book file already exists")
+				writeJSON(w, http.StatusConflict, errorResponse{Error: "A book file already exists at the target location."})
+				return
+			}
+			logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "could not move book file")
+			writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not move the book file."})
+			return
+		}
+	}
+
+	if err := h.Repo.Update(r.Context(), id, UpdateInput{
+		Name:     name,
+		Note:     note,
+		Year:     year,
+		Genre:    genre,
+		Color:    color,
+		ISBN:     isbn,
+		Pages:    pages,
+		FilePath: newRel,
+	}); err != nil {
+		// Roll back filesystem changes.
+		if backupPath != "" {
+			// Replacement in place: remove new file, restore backup.
+			targetFull, _ := ResolvePathWithin(h.StorageDir, newRel)
+			if targetFull != "" {
+				_ = RemoveFile(targetFull)
+			}
+			if rbErr := os.Rename(backupPath, targetFull); rbErr != nil {
+				slog.Warn("rollback edited book file failed", "op", "EDIT", "book", name, "isbn", isbn, "status", "WARNING", "reason", rbErr.Error())
+			}
+		} else if cleanupNew != "" {
+			_ = RemoveFile(cleanupNew)
+		} else if !hasNewFile && newRel != oldRel {
+			if rbErr := MoveFileRel(h.StorageDir, newRel, h.StorageDir, oldRel); rbErr != nil {
+				slog.Warn("rollback moved book file failed", "op", "EDIT", "book", name, "isbn", isbn, "status", "WARNING", "reason", rbErr.Error())
+			}
+		}
+
+		if errors.Is(err, ErrNotFound) {
+			logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "book not found")
+			writeJSON(w, http.StatusNotFound, errorResponse{Error: "Book not found."})
+			return
+		}
+		if errors.Is(err, ErrDuplicateISBN) {
+			logBookOp(slog.LevelWarn, "EDIT", name, isbn, "WARNING", "duplicate ISBN")
+			writeJSON(w, http.StatusConflict, errorResponse{Error: "A book with this ISBN already exists."})
+			return
+		}
+		logBookOp(slog.LevelError, "EDIT", name, isbn, "FAILED", "database error while updating book")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not update the book."})
+		return
+	}
+
+	// DB committed. Clean up old files that are no longer referenced.
+	if backupPath != "" {
+		if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
+			slog.Warn("remove old backup file after edit failed", "op", "EDIT", "book", name, "isbn", isbn, "status", "WARNING", "reason", err.Error())
+		}
+		oldRemoved = true
+	}
+	if hasNewFile && newRel != oldRel {
+		oldFull, err := ResolvePathWithin(h.StorageDir, oldRel)
+		if err == nil {
+			if err := RemoveFile(oldFull); err != nil {
+				slog.Warn("remove old book file after edit failed", "op", "EDIT", "book", name, "isbn", isbn, "status", "WARNING", "reason", err.Error())
+			} else {
+				oldRemoved = true
+			}
+		} else {
+			slog.Warn("resolve old book file for cleanup failed", "op", "EDIT", "book", name, "isbn", isbn, "status", "WARNING", "reason", err.Error())
+		}
+	}
+	_ = oldRemoved
+
+	updated := existing
+	updated.Name = name
+	updated.Note = strings.TrimSpace(note)
+	updated.Year = year
+	updated.Genre = strings.TrimSpace(genre)
+	updated.Color = color
+	updated.ISBN = isbn
+	updated.Pages = pages
+	updated.FilePath = newRel
+
+	changes := make([]string, 0, 8)
+	if existing.Name != name { changes = append(changes, "name") }
+	if strings.TrimSpace(existing.Note) != strings.TrimSpace(note) { changes = append(changes, "note") }
+	switch {
+	case existing.Year == nil && year == nil:
+	case existing.Year != nil && year != nil && *existing.Year == *year:
+	default:
+		changes = append(changes, "year")
+	}
+	if existing.Genre != strings.TrimSpace(genre) { changes = append(changes, "genre") }
+	if NormalizeColor(existing.Color) != color { changes = append(changes, "color") }
+	if existing.ISBN != isbn { changes = append(changes, "isbn") }
+	if existing.Pages != pages { changes = append(changes, "pages") }
+	if hasNewFile { changes = append(changes, "file") }
+	changed := strings.Join(changes, ", ")
+	if changed == "" { changed = "none" }
+
+	slog.Info("book operation", "op", "EDIT", "book", updated.Name, "isbn", updated.ISBN, "changed", changed, "status", "SUCCESS")
+	writeJSON(w, http.StatusOK, uploadResponse{Message: "Book updated successfully.", Book: updated})
+}
+
 func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
