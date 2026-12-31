@@ -2,7 +2,7 @@ package books
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"time"
 )
@@ -12,7 +12,7 @@ import (
 func StartCleanup(ctx context.Context, repo *Repository, trashDir string, retentionDays int) {
 	run := func() {
 		if err := CleanupDeletedBooks(ctx, repo, trashDir, time.Now().UTC(), retentionDays); err != nil {
-			log.Printf("cleanup deleted books: %v", err)
+			slog.Error("cleanup deleted books failed", "op", "CLEANUP", "status", "FAILED", "reason", err.Error())
 		}
 	}
 
@@ -45,7 +45,7 @@ func CleanupDeletedBooks(ctx context.Context, repo *Repository, trashDir string,
 			return ctx.Err()
 		}
 		if err := cleanupOneDeletedBook(ctx, repo, trashDir, b); err != nil {
-			log.Printf("cleanup deleted book id=%d isbn=%s: %v", b.ID, b.ISBN, err)
+			slog.Error("permanent deletion failed", "op", "DELETE", "book", b.Name, "isbn", b.ISBN, "status", "FAILED", "reason", err.Error())
 			// Keep DB record and retry on next run.
 			continue
 		}
@@ -56,8 +56,12 @@ func CleanupDeletedBooks(ctx context.Context, repo *Repository, trashDir string,
 func cleanupOneDeletedBook(ctx context.Context, repo *Repository, trashDir string, b Book) error {
 	if b.FilePath == "" {
 		// No known file location; remove stale DB record.
-		log.Printf("cleanup deleted book id=%d: missing file_path, removing database record only", b.ID)
-		return repo.HardDelete(ctx, b.ID)
+		slog.Warn("permanent deletion missing file path", "op", "DELETE", "book", b.Name, "isbn", b.ISBN, "status", "WARNING", "reason", "missing file path; removing database record only")
+		if err := repo.HardDelete(ctx, b.ID); err != nil {
+			return err
+		}
+		slog.Info("permanent deletion completed", "op", "DELETE", "book", b.Name, "isbn", b.ISBN, "status", "SUCCESS")
+		return nil
 	}
 
 	path, err := ResolvePathWithin(trashDir, b.FilePath)
@@ -65,12 +69,16 @@ func cleanupOneDeletedBook(ctx context.Context, repo *Repository, trashDir strin
 		return err
 	}
 
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
+	if err := os.Remove(path); err != nil {
+		if !os.IsNotExist(err) {
+			return err
+		}
+		slog.Warn("trashed file already missing during permanent deletion", "op", "DELETE", "book", b.Name, "isbn", b.ISBN, "status", "WARNING", "reason", "trashed file already missing")
 	}
 	// File deleted (or already missing) - safe to remove DB record.
 	if err := repo.HardDelete(ctx, b.ID); err != nil {
 		return err
 	}
+	slog.Info("permanent deletion completed", "op", "DELETE", "book", b.Name, "isbn", b.ISBN, "status", "SUCCESS")
 	return nil
 }
