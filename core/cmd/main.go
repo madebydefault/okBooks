@@ -63,6 +63,7 @@ func main() {
 	mux.HandleFunc("GET /hello", hello)
 	mux.HandleFunc("GET /api/books", bookHandler.List)
 	mux.HandleFunc("GET /api/books/export", bookHandler.Export)
+	mux.HandleFunc("GET /api/books/{id}/download", bookHandler.Download)
 	mux.HandleFunc("POST /api/books", bookHandler.Upload)
 	mux.HandleFunc("DELETE /api/books/{id}", bookHandler.Delete)
 
