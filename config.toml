@@ -17,3 +17,7 @@ path = "db/okbook.db"
 max_open_conns = 1
 max_idle_conns = 1
 conn_max_lifetime = "0s"
+
+[deletion]
+# Days to keep soft-deleted books in .trash/ before permanent removal. Default: 30.
+retention_days = 30

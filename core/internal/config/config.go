@@ -18,12 +18,15 @@ const (
 	DefaultDBMaxOpenConns    = 1
 	DefaultDBMaxIdleConns    = 1
 	DefaultDBConnMaxLifetime = "0s"
+
+	DefaultDeletionRetentionDays = 30
 )
 
 type Config struct {
 	Server   ServerConfig   `toml:"server"`
 	Storage  StorageConfig  `toml:"storage"`
 	Database DatabaseConfig `toml:"database"`
+	Deletion DeletionConfig `toml:"deletion"`
 }
 
 type ServerConfig struct {
@@ -47,6 +50,18 @@ type DatabasePoolConfig struct {
 	// ConnMaxLifetimeDuration is the parsed value of ConnMaxLifetime.
 	// It is populated during config load/validation.
 	ConnMaxLifetimeDuration time.Duration `toml:"-"`
+}
+
+type DeletionConfig struct {
+	RetentionDays *int `toml:"retention_days"`
+}
+
+// RetentionDaysValue returns the configured value or the default when unset.
+func (d DeletionConfig) RetentionDaysValue() int {
+	if d.RetentionDays == nil {
+		return DefaultDeletionRetentionDays
+	}
+	return *d.RetentionDays
 }
 
 // MaxOpenConnsValue returns the configured value or the default when unset.
@@ -82,6 +97,7 @@ func (p DatabasePoolConfig) ConnMaxLifetimeValue() time.Duration {
 func Default() Config {
 	maxOpen := DefaultDBMaxOpenConns
 	maxIdle := DefaultDBMaxIdleConns
+	retentionDays := DefaultDeletionRetentionDays
 	return Config{
 		Server: ServerConfig{
 			Address: DefaultAddress,
@@ -97,6 +113,9 @@ func Default() Config {
 				ConnMaxLifetime:         DefaultDBConnMaxLifetime,
 				ConnMaxLifetimeDuration: 0,
 			},
+		},
+		Deletion: DeletionConfig{
+			RetentionDays: &retentionDays,
 		},
 	}
 }
@@ -157,6 +176,10 @@ func (c *Config) applyDefaults() {
 	if strings.TrimSpace(c.Database.Pool.ConnMaxLifetime) == "" {
 		c.Database.Pool.ConnMaxLifetime = DefaultDBConnMaxLifetime
 	}
+	if c.Deletion.RetentionDays == nil {
+		v := DefaultDeletionRetentionDays
+		c.Deletion.RetentionDays = &v
+	}
 }
 
 func (c *Config) normalizeAndValidate(configDir string) error {
@@ -209,6 +232,11 @@ func (c *Config) normalizeAndValidate(configDir string) error {
 		return errors.New("database.pool.conn_max_lifetime must be >= 0")
 	}
 	c.Database.Pool.ConnMaxLifetimeDuration = d
+
+	retentionDays := c.Deletion.RetentionDaysValue()
+	if retentionDays <= 0 {
+		return errors.New("deletion.retention_days must be greater than 0")
+	}
 
 	return nil
 }

@@ -12,11 +12,13 @@ import (
 // EnsureRuntimeDirs verifies required runtime directories exist, creating them
 // when missing. It is safe to call on every server start.
 func EnsureRuntimeDirs(cfg config.Config) error {
+	trashDir := filepath.Join(filepath.Dir(filepath.Clean(cfg.Storage.Dir)), ".trash")
 	dirs := []struct {
 		name string
 		path string
 	}{
 		{name: "storage", path: cfg.Storage.Dir},
+		{name: "trash", path: trashDir},
 		{name: "database", path: filepath.Dir(cfg.Database.Path)},
 	}
 

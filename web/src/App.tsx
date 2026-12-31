@@ -73,6 +73,21 @@ function App() {
     }
   }, [])
 
+  async function handleDelete(bookId: number) {
+    setExportError('')
+    try {
+      const response = await fetch(`/api/books/${bookId}`, { method: 'DELETE' })
+      const data = (await response.json().catch(() => null)) as { error?: string } | null
+      if (!response.ok) {
+        setExportError(data?.error || 'Could not delete book.')
+        return
+      }
+      setBooks((prev) => prev.filter((b) => b.id !== bookId))
+    } catch {
+      setExportError('Could not connect to the server.')
+    }
+  }
+
   async function handleExport() {
     setExportError('')
     try {
@@ -264,7 +279,7 @@ function App() {
                   <button type="button">View</button>
                   <button type="button">Edit</button>
                   <button type="button">Download</button>
-                  <button type="button">Delete</button>
+                  <button type="button" onClick={() => handleDelete(book.id)}>Delete</button>
                 </div>
               </li>
             ))}

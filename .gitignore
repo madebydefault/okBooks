@@ -8,3 +8,6 @@ PLAN.md
 db/*.db
 db/*.db-shm
 db/*.db-wal
+
+# trashed book files
+.trash/

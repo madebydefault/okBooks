@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,10 +17,11 @@ const maxUploadSize = 200 << 20 // 200 MB
 type Handler struct {
 	Repo       *Repository
 	StorageDir string
+	TrashDir   string
 }
 
 func NewHandler(repo *Repository, storageDir string) *Handler {
-	return &Handler{Repo: repo, StorageDir: storageDir}
+	return &Handler{Repo: repo, StorageDir: storageDir, TrashDir: TrashDir(storageDir)}
 }
 
 type uploadResponse struct {
@@ -123,6 +125,12 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	relPath, err := BookRelativePath(genreDir, isbn, ext)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid book storage path."})
+		return
+	}
+
 	if err := SaveFileAtomic(file, dir, dst); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			writeJSON(w, http.StatusConflict, errorResponse{Error: "A book with this ISBN already exists."})
@@ -134,13 +142,14 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	book, err := h.Repo.Create(r.Context(), UploadInput{
-		Name:  name,
-		Note:  note,
-		Year:  year,
-		Genre: genre,
-		Color: color,
-		ISBN:  isbn,
-		Pages: pages,
+		Name:     name,
+		Note:     note,
+		Year:     year,
+		Genre:    genre,
+		Color:    color,
+		ISBN:     isbn,
+		Pages:    pages,
+		FilePath: relPath,
 	})
 	if err != nil {
 		// Avoid filesystem/db inconsistency.
@@ -174,6 +183,61 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, listResponse{Books: items})
+}
+
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid book id."})
+		return
+	}
+
+	book, err := h.Repo.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, errorResponse{Error: "Book not found."})
+			return
+		}
+		log.Printf("get book %d for delete: %v", id, err)
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not load book."})
+		return
+	}
+	if book.IsDeleted {
+		writeJSON(w, http.StatusConflict, errorResponse{Error: "Book is already deleted."})
+		return
+	}
+	if strings.TrimSpace(book.FilePath) == "" {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file location is unknown."})
+		return
+	}
+
+	if err := MoveFile(h.StorageDir, h.TrashDir, book.FilePath); err != nil {
+		log.Printf("move book %d to trash (%s): %v", id, book.FilePath, err)
+		if errors.Is(err, os.ErrExist) {
+			writeJSON(w, http.StatusConflict, errorResponse{Error: "A trashed file already exists for this book."})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not move book file to trash."})
+		return
+	}
+
+	deletedAt := time.Now().UTC().Format(time.RFC3339)
+	if err := h.Repo.SoftDelete(r.Context(), id, deletedAt); err != nil {
+		// Try to restore the file so DB and filesystem stay consistent.
+		if rbErr := MoveFile(h.TrashDir, h.StorageDir, book.FilePath); rbErr != nil {
+			log.Printf("rollback move for book %d after db failure: %v", id, rbErr)
+		}
+		if errors.Is(err, ErrNotFound) {
+			writeJSON(w, http.StatusConflict, errorResponse{Error: "Book is already deleted."})
+			return
+		}
+		log.Printf("soft delete book %d: %v", id, err)
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not delete book."})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"message": "Book moved to trash."})
 }
 
 func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
