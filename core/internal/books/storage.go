@@ -1,6 +1,7 @@
 package books
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -29,13 +30,57 @@ func BookFilePath(storageDir, genreDirName, isbn, ext string) (string, error) {
 	filename := isbn + ext
 	full := filepath.Join(dir, filename)
 
-	// Ensure the final path is within the storage directory.
 	rel, err := filepath.Rel(base, full)
 	if err != nil {
 		return "", fmt.Errorf("resolve storage path: %w", err)
 	}
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "", fmt.Errorf("invalid storage path")
+	}
+	return full, nil
+}
+
+func BookRelativePath(genreDirName, isbn, ext string) (string, error) {
+	if filepath.IsAbs(genreDirName) || genreDirName == "." || genreDirName == ".." {
+		return "", fmt.Errorf("invalid genre directory name")
+	}
+	if strings.Contains(genreDirName, "/") || strings.Contains(genreDirName, "\\") || strings.Contains(genreDirName, "..") {
+		return "", fmt.Errorf("invalid genre directory name")
+	}
+	if strings.TrimSpace(isbn) == "" || strings.Contains(isbn, "/") || strings.Contains(isbn, "\\") || strings.Contains(isbn, "..") {
+		return "", fmt.Errorf("invalid isbn")
+	}
+	if ext == "" || !strings.HasPrefix(ext, ".") || strings.Contains(ext, "/") || strings.Contains(ext, "\\") {
+		return "", fmt.Errorf("invalid file extension")
+	}
+	rel := filepath.ToSlash(filepath.Join(genreDirName, isbn+ext))
+	if rel == "." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("invalid relative path")
+	}
+	return rel, nil
+}
+
+func TrashDir(storageDir string) string {
+	clean := filepath.Clean(storageDir)
+	return filepath.Join(filepath.Dir(clean), ".trash")
+}
+
+func ResolvePathWithin(base, relPath string) (string, error) {
+	cleanBase := filepath.Clean(base)
+	cleanRel := filepath.Clean(filepath.FromSlash(strings.TrimSpace(relPath)))
+	if cleanRel == "." || cleanRel == "" {
+		return "", fmt.Errorf("invalid relative path")
+	}
+	if filepath.IsAbs(cleanRel) || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("invalid relative path")
+	}
+	full := filepath.Join(cleanBase, cleanRel)
+	rel, err := filepath.Rel(cleanBase, full)
+	if err != nil {
+		return "", fmt.Errorf("resolve path: %w", err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("invalid relative path")
 	}
 	return full, nil
 }
@@ -101,4 +146,46 @@ func RemoveFile(path string) error {
 		return err
 	}
 	return nil
+}
+
+// MoveFile moves a file identified by relPath from srcBase to dstBase while
+// preserving the relative directory structure. It refuses to overwrite an
+// existing destination file.
+func MoveFile(srcBase, dstBase, relPath string) error {
+	src, err := ResolvePathWithin(srcBase, relPath)
+	if err != nil {
+		return fmt.Errorf("resolve source path: %w", err)
+	}
+	dst, err := ResolvePathWithin(dstBase, relPath)
+	if err != nil {
+		return fmt.Errorf("resolve destination path: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return fmt.Errorf("create destination directory: %w", err)
+	}
+
+	// Prevent accidental overwriting.
+	if _, err := os.Stat(dst); err == nil {
+		return fmt.Errorf("destination already exists: %w", os.ErrExist)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("check destination: %w", err)
+	}
+
+	if err := os.Rename(src, dst); err != nil {
+		return fmt.Errorf("move file: %w", err)
+	}
+	return nil
+}
+
+// FileExists reports whether path exists and is not a directory.
+func FileExists(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if err == nil {
+		return !info.IsDir(), nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, err
 }

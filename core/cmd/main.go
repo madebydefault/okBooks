@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"log"
@@ -50,11 +51,14 @@ func main() {
 	bookRepo := books.NewRepository(db)
 	bookHandler := books.NewHandler(bookRepo, cfg.Storage.Dir)
 
+	books.StartCleanup(context.Background(), bookRepo, bookHandler.TrashDir, cfg.Deletion.RetentionDaysValue())
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", hello)
 	mux.HandleFunc("GET /api/books", bookHandler.List)
 	mux.HandleFunc("GET /api/books/export", bookHandler.Export)
 	mux.HandleFunc("POST /api/books", bookHandler.Upload)
+	mux.HandleFunc("DELETE /api/books/{id}", bookHandler.Delete)
 
 	log.Printf("config loaded (storage dir: %s, db: %s)", cfg.Storage.Dir, cfg.Database.Path)
 	log.Printf("listening on http://%s", cfg.Server.Address)
