@@ -160,6 +160,20 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type listResponse struct {
+	Books []Book `json:"books"`
+}
+
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	items, err := h.Repo.List(r.Context())
+	if err != nil {
+		log.Printf("list books: %v", err)
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not load books."})
+		return
+	}
+	writeJSON(w, http.StatusOK, listResponse{Books: items})
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
