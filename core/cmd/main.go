@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"flag"
 	"log"
+	"log/slog"
 	"net/http"
+	"os"
 
 	"server/internal/appinit"
 	"server/internal/books"
 	"server/internal/config"
 	"server/internal/database"
+	"server/internal/logging"
 )
 
 type Message struct {
@@ -30,6 +33,9 @@ func hello(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	logger := slog.New(logging.NewHandler(os.Stdout))
+	slog.SetDefault(logger)
+
 	configPath := flag.String("config", "config.toml", "path to config.toml (absolute or relative; searched upward from CWD)")
 	flag.Parse()
 
