@@ -1,5 +1,9 @@
 storage/
 
+# plan files to keep up
+TODO.md
+PLAN.md
+
 # SQLite database files
 db/*.db
 db/*.db-shm

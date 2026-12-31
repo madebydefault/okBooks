@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"server/internal/appinit"
+	"server/internal/books"
 	"server/internal/config"
 	"server/internal/database"
 )
@@ -46,8 +47,12 @@ func main() {
 	}
 	defer db.Close()
 
+	bookRepo := books.NewRepository(db)
+	bookHandler := books.NewHandler(bookRepo, cfg.Storage.Dir)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", hello)
+	mux.HandleFunc("POST /api/books", bookHandler.Upload)
 
 	log.Printf("config loaded (storage dir: %s, db: %s)", cfg.Storage.Dir, cfg.Database.Path)
 	log.Printf("listening on http://%s", cfg.Server.Address)
