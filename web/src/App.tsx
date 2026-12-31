@@ -73,6 +73,34 @@ function App() {
     }
   }, [])
 
+  async function handleDownload(bookId: number) {
+    setExportError('')
+    try {
+      const response = await fetch(`/api/books/${bookId}/download`)
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null
+        setExportError(data?.error || 'Could not download book.')
+        return
+      }
+
+      const blob = await response.blob()
+      const disposition = response.headers.get('Content-Disposition') || ''
+      const match = disposition.match(/filename="?([^";]+)"?/)
+      const filename = match?.[1] || 'book-download'
+
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch {
+      setExportError('Could not connect to the server.')
+    }
+  }
+
   async function handleDelete(bookId: number) {
     setExportError('')
     try {
@@ -278,7 +306,7 @@ function App() {
                 <div className="book-actions">
                   <button type="button">View</button>
                   <button type="button">Edit</button>
-                  <button type="button">Download</button>
+                  <button type="button" onClick={() => handleDownload(book.id)}>Download</button>
                   <button type="button" onClick={() => handleDelete(book.id)}>Delete</button>
                 </div>
               </li>

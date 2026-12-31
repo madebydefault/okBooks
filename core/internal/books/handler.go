@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -261,6 +263,87 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	logBookOp(slog.LevelInfo, "DELETE", book.Name, book.ISBN, "SUCCESS", "")
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Book moved to trash."})
+}
+
+func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		logBookOp(slog.LevelError, "DOWNLOAD", "", "", "FAILED", "invalid book id")
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "Invalid book id."})
+		return
+	}
+
+	book, err := h.Repo.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			logBookOp(slog.LevelError, "DOWNLOAD", "", "", "FAILED", "book not found")
+			writeJSON(w, http.StatusNotFound, errorResponse{Error: "Book not found."})
+			return
+		}
+		logBookOp(slog.LevelError, "DOWNLOAD", "", "", "FAILED", "database error while loading book")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not load book."})
+		return
+	}
+	if book.IsDeleted {
+		logBookOp(slog.LevelWarn, "DOWNLOAD", book.Name, book.ISBN, "WARNING", "book is deleted")
+		writeJSON(w, http.StatusNotFound, errorResponse{Error: "Book not found."})
+		return
+	}
+	if strings.TrimSpace(book.FilePath) == "" {
+		logBookOp(slog.LevelError, "DOWNLOAD", book.Name, book.ISBN, "FAILED", "book file location is unknown")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file is not available."})
+		return
+	}
+
+	fullPath, err := ResolvePathWithin(h.StorageDir, book.FilePath)
+	if err != nil {
+		logBookOp(slog.LevelError, "DOWNLOAD", book.Name, book.ISBN, "FAILED", "invalid book file path")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file is not available."})
+		return
+	}
+
+	f, err := os.Open(fullPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			logBookOp(slog.LevelError, "DOWNLOAD", book.Name, book.ISBN, "FAILED", "book file not found")
+			writeJSON(w, http.StatusNotFound, errorResponse{Error: "Book file not found."})
+			return
+		}
+		logBookOp(slog.LevelError, "DOWNLOAD", book.Name, book.ISBN, "FAILED", "book file cannot be accessed")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file cannot be accessed."})
+		return
+	}
+	defer f.Close()
+
+	stat, err := f.Stat()
+	if err != nil {
+		logBookOp(slog.LevelError, "DOWNLOAD", book.Name, book.ISBN, "FAILED", "book file cannot be accessed")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file cannot be accessed."})
+		return
+	}
+	if stat.IsDir() {
+		logBookOp(slog.LevelError, "DOWNLOAD", book.Name, book.ISBN, "FAILED", "book file is invalid")
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Book file is not available."})
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(book.FilePath))
+	downloadName := book.ISBN + ext
+	if strings.TrimSpace(book.ISBN) == "" {
+		downloadName = "book" + ext
+	}
+	contentType := mime.TypeByExtension(ext)
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadName))
+	w.Header().Set("Content-Length", strconv.FormatInt(stat.Size(), 10))
+
+	http.ServeContent(w, r, downloadName, stat.ModTime(), f)
+	logBookOp(slog.LevelInfo, "DOWNLOAD", book.Name, book.ISBN, "SUCCESS", "")
 }
 
 func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
