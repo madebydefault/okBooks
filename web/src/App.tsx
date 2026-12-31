@@ -35,6 +35,7 @@ function App() {
   const [books, setBooks] = useState<Book[]>([])
   const [booksStatus, setBooksStatus] = useState<BooksStatus>('loading')
   const [booksError, setBooksError] = useState('')
+  const [exportError, setExportError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -71,6 +72,34 @@ function App() {
       cancelled = true
     }
   }, [])
+
+  async function handleExport() {
+    setExportError('')
+    try {
+      const response = await fetch('/api/books/export')
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null
+        setExportError(data?.error || 'Could not export books.')
+        return
+      }
+
+      const blob = await response.blob()
+      const disposition = response.headers.get('Content-Disposition') || ''
+      const match = disposition.match(/filename="?([^";]+)"?/)
+      const filename = match?.[1] || 'okbooks-export.json'
+
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch {
+      setExportError('Could not connect to the server.')
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -203,8 +232,14 @@ function App() {
       <section className="section">
         <div className="section-header">
           <h2>Books</h2>
-          <button type="button">Export</button>
+          <button type="button" onClick={handleExport}>Export</button>
         </div>
+
+        {exportError && (
+          <p className="list-message" role="alert">
+            {exportError}
+          </p>
+        )}
 
         {booksStatus === 'loading' && <p className="list-message">Loading books...</p>}
 
