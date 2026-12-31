@@ -53,6 +53,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", hello)
 	mux.HandleFunc("GET /api/books", bookHandler.List)
+	mux.HandleFunc("GET /api/books/export", bookHandler.Export)
 	mux.HandleFunc("POST /api/books", bookHandler.Upload)
 
 	log.Printf("config loaded (storage dir: %s, db: %s)", cfg.Storage.Dir, cfg.Database.Path)

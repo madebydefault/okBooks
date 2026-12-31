@@ -3,10 +3,12 @@ package books
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 const maxUploadSize = 200 << 20 // 200 MB
@@ -172,6 +174,25 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, listResponse{Books: items})
+}
+
+func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
+	items, err := h.Repo.List(r.Context())
+	if err != nil {
+		log.Printf("export books: %v", err)
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "Could not export books."})
+		return
+	}
+
+	filename := "okbooks-export-" + time.Now().UTC().Format("2006-01-02") + ".json"
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(items); err != nil {
+		log.Printf("write export response: %v", err)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
