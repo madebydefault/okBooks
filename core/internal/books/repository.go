@@ -29,6 +29,18 @@ func (r *Repository) ExistsByISBN(ctx context.Context, isbn string) (bool, error
 	return true, nil
 }
 
+func (r *Repository) ExistsByISBNExcludingID(ctx context.Context, isbn string, excludeID int64) (bool, error) {
+	var id int64
+	err := r.DB.QueryRowContext(ctx, `SELECT id FROM books WHERE isbn = ? AND id != ? LIMIT 1`, isbn, excludeID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check isbn exists: %w", err)
+	}
+	return true, nil
+}
+
 func (r *Repository) List(ctx context.Context) ([]Book, error) {
 	rows, err := r.DB.QueryContext(ctx, `
 		SELECT id, name, note, year, genre, is_finished, is_pinned, color, isbn, shelf, pages, uploaded_date, is_deleted, deleted_at, file_path
@@ -129,6 +141,52 @@ func (r *Repository) Create(ctx context.Context, in UploadInput) (Book, error) {
 		DeletedAt:    nil,
 		FilePath:     filePath,
 	}, nil
+}
+
+func (r *Repository) Update(ctx context.Context, id int64, in UpdateInput) error {
+	note := strings.TrimSpace(in.Note)
+	name := strings.TrimSpace(in.Name)
+	genre := strings.TrimSpace(in.Genre)
+	color := NormalizeColor(in.Color)
+	isbn := in.ISBN
+	filePath := strings.TrimSpace(in.FilePath)
+
+	var noteVal any
+	if note != "" {
+		noteVal = note
+	}
+	var yearVal any
+	if in.Year != nil {
+		yearVal = *in.Year
+	}
+	var colorVal any
+	if color != "" {
+		colorVal = color
+	}
+	var filePathVal any
+	if filePath != "" {
+		filePathVal = filePath
+	}
+
+	res, err := r.DB.ExecContext(ctx, `
+		UPDATE books
+		SET name = ?, note = ?, year = ?, genre = ?, color = ?, isbn = ?, pages = ?, file_path = ?
+		WHERE id = ? AND is_deleted = 0
+	`, name, noteVal, yearVal, genre, colorVal, isbn, in.Pages, filePathVal, id)
+	if err != nil {
+		if isUniqueISBNErr(err) {
+			return ErrDuplicateISBN
+		}
+		return fmt.Errorf("update book: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update book rows affected: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (r *Repository) SoftDelete(ctx context.Context, id int64, deletedAt string) error {

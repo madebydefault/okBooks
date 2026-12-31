@@ -189,3 +189,28 @@ func FileExists(path string) (bool, error) {
 	}
 	return false, err
 }
+
+// MoveFileRel moves a file from srcRel to dstRel. Bases may differ.
+// It refuses to overwrite an existing destination file.
+func MoveFileRel(srcBase, srcRel, dstBase, dstRel string) error {
+	src, err := ResolvePathWithin(srcBase, srcRel)
+	if err != nil {
+		return fmt.Errorf("resolve source path: %w", err)
+	}
+	dst, err := ResolvePathWithin(dstBase, dstRel)
+	if err != nil {
+		return fmt.Errorf("resolve destination path: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return fmt.Errorf("create destination directory: %w", err)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		return fmt.Errorf("destination already exists: %w", os.ErrExist)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("check destination: %w", err)
+	}
+	if err := os.Rename(src, dst); err != nil {
+		return fmt.Errorf("move file: %w", err)
+	}
+	return nil
+}

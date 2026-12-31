@@ -5,7 +5,19 @@ import './App.css'
 type Book = {
   id: number
   name: string
+  note: string
+  year: number | null
+  genre: string
+  color: string
   isbn: string
+  pages: number
+  is_finished?: boolean
+  is_pinned?: boolean
+  shelf?: string
+  uploaded_date?: string
+  is_deleted?: boolean
+  deleted_at?: string | null
+  file_path?: string
 }
 
 const COLOR_PRESETS = ['#1a1a1a', '#6b6b6b', '#b22222', '#1f4e79', '#2e6b3a', '#b56a00']
@@ -30,6 +42,8 @@ type UploadResponse = {
 
 function App() {
   const [showForm, setShowForm] = useState(false)
+  const [editingBook, setEditingBook] = useState<Book | null>(null)
+  const [formKey, setFormKey] = useState(0)
   const [selectedColor, setSelectedColor] = useState(COLOR_PRESETS[0])
   const [status, setStatus] = useState<Status>({ type: 'idle', message: '' })
   const [books, setBooks] = useState<Book[]>([])
@@ -73,6 +87,31 @@ function App() {
     }
   }, [])
 
+  function resetFormState() {
+    setEditingBook(null)
+    setSelectedColor(COLOR_PRESETS[0])
+    setStatus({ type: 'idle', message: '' })
+    setFormKey((k) => k + 1)
+  }
+
+  function openCreateForm() {
+    resetFormState()
+    setShowForm(true)
+  }
+
+  function closeForm() {
+    setShowForm(false)
+    resetFormState()
+  }
+
+  function startEdit(book: Book) {
+    setEditingBook(book)
+    setSelectedColor(book.color || COLOR_PRESETS[0])
+    setStatus({ type: 'idle', message: '' })
+    setShowForm(true)
+    setFormKey((k) => k + 1)
+  }
+
   async function handleDownload(bookId: number) {
     setExportError('')
     try {
@@ -111,6 +150,9 @@ function App() {
         return
       }
       setBooks((prev) => prev.filter((b) => b.id !== bookId))
+      if (editingBook?.id === bookId) {
+        closeForm()
+      }
     } catch {
       setExportError('Could not connect to the server.')
     }
@@ -150,37 +192,49 @@ function App() {
     const formData = new FormData(form)
     formData.set('color', selectedColor)
 
-    setStatus({ type: 'loading', message: 'Uploading...' })
+    const isEditing = editingBook !== null
+    setStatus({ type: 'loading', message: isEditing ? 'Updating...' : 'Uploading...' })
 
     try {
-      const response = await fetch('/api/books', {
-        method: 'POST',
-        body: formData,
-      })
+      const url = isEditing ? `/api/books/${editingBook.id}` : '/api/books'
+      const method = isEditing ? 'PUT' : 'POST'
+      const response = await fetch(url, { method, body: formData })
 
       const data = (await response.json().catch(() => null)) as UploadResponse | null
 
       if (!response.ok) {
         setStatus({
           type: 'error',
-          message: data?.error || 'Upload failed.',
+          message: data?.error || (isEditing ? 'Update failed.' : 'Upload failed.'),
         })
         return
       }
 
-      const created = data?.book
-      if (created && typeof created.id === 'number') {
-        setBooks((prev) => [created, ...prev.filter((b) => b.id !== created.id)])
+      const saved = data?.book
+      if (saved && typeof saved.id === 'number') {
+        setBooks((prev) => {
+          const exists = prev.some((b) => b.id === saved.id)
+          if (exists) return prev.map((b) => (b.id === saved.id ? saved : b))
+          return [saved, ...prev]
+        })
         setBooksStatus('ready')
         setBooksError('')
       }
 
       setStatus({
         type: 'success',
-        message: data?.message || 'Book uploaded successfully.',
+        message: data?.message || (isEditing ? 'Book updated successfully.' : 'Book uploaded successfully.'),
       })
-      form.reset()
-      setSelectedColor(COLOR_PRESETS[0])
+
+      if (isEditing) {
+        const next = saved ?? editingBook
+        setEditingBook(next)
+        setSelectedColor(next?.color || COLOR_PRESETS[0])
+        setFormKey((k) => k + 1)
+      } else {
+        form.reset()
+        setSelectedColor(COLOR_PRESETS[0])
+      }
     } catch {
       setStatus({
         type: 'error',
@@ -188,6 +242,8 @@ function App() {
       })
     }
   }
+
+  const isEditing = editingBook !== null
 
   return (
     <main className="app">
@@ -197,32 +253,44 @@ function App() {
 
       <section className="section">
         <div className="section-header">
-          <h2>Book Upload</h2>
-          <button type="button" onClick={() => setShowForm((v) => !v)}>
+          <h2>{isEditing ? 'Edit Book' : 'Book Upload'}</h2>
+          <button
+            type="button"
+            onClick={() => {
+              if (showForm) closeForm()
+              else openCreateForm()
+            }}
+          >
             {showForm ? 'Close' : 'Upload Book'}
           </button>
         </div>
 
         {showForm && (
-          <form className="upload-form" onSubmit={handleSubmit}>
+          <form className="upload-form" onSubmit={handleSubmit} key={formKey}>
             <label className="field">
               <span>Name</span>
-              <input type="text" name="name" required />
+              <input type="text" name="name" required defaultValue={editingBook?.name ?? ''} />
             </label>
 
             <label className="field">
               <span>Note</span>
-              <textarea name="note" rows={3} />
+              <textarea name="note" rows={3} defaultValue={editingBook?.note ?? ''} />
             </label>
 
             <label className="field">
               <span>Year</span>
-              <input type="number" name="year" min="0" max="9999" />
+              <input
+                type="number"
+                name="year"
+                min="0"
+                max="9999"
+                defaultValue={editingBook?.year ?? ''}
+              />
             </label>
 
             <label className="field">
               <span>Genre</span>
-              <input type="text" name="genre" required />
+              <input type="text" name="genre" required defaultValue={editingBook?.genre ?? ''} />
             </label>
 
             <div className="field">
@@ -244,23 +312,36 @@ function App() {
 
             <label className="field">
               <span>ISBN</span>
-              <input type="text" name="isbn" required />
+              <input type="text" name="isbn" required defaultValue={editingBook?.isbn ?? ''} />
             </label>
 
             <label className="field">
-              <span>File</span>
-              <input type="file" name="file" required />
+              <span>File{isEditing ? ' (optional)' : ''}</span>
+              <input type="file" name="file" required={!isEditing} />
             </label>
 
             <label className="field">
               <span>Pages</span>
-              <input type="number" name="pages" min="1" required />
+              <input
+                type="number"
+                name="pages"
+                min="1"
+                required
+                defaultValue={editingBook?.pages ?? ''}
+              />
             </label>
 
             <div className="form-actions">
               <button type="submit" disabled={status.type === 'loading'}>
-                {status.type === 'loading' ? 'Uploading...' : 'Save'}
+                {status.type === 'loading'
+                  ? (isEditing ? 'Updating...' : 'Uploading...')
+                  : (isEditing ? 'Update' : 'Save')}
               </button>
+              {isEditing && (
+                <button type="button" onClick={closeForm}>
+                  Cancel
+                </button>
+              )}
             </div>
 
             {status.message && (
@@ -305,7 +386,7 @@ function App() {
                 </span>
                 <div className="book-actions">
                   <button type="button">View</button>
-                  <button type="button">Edit</button>
+                  <button type="button" onClick={() => startEdit(book)}>Edit</button>
                   <button type="button" onClick={() => handleDownload(book.id)}>Download</button>
                   <button type="button" onClick={() => handleDelete(book.id)}>Delete</button>
                 </div>

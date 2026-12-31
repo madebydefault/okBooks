@@ -65,6 +65,7 @@ func main() {
 	mux.HandleFunc("GET /api/books/export", bookHandler.Export)
 	mux.HandleFunc("GET /api/books/{id}/download", bookHandler.Download)
 	mux.HandleFunc("POST /api/books", bookHandler.Upload)
+	mux.HandleFunc("PUT /api/books/{id}", bookHandler.Update)
 	mux.HandleFunc("DELETE /api/books/{id}", bookHandler.Delete)
 
 	log.Printf("config loaded (storage dir: %s, db: %s)", cfg.Storage.Dir, cfg.Database.Path)
