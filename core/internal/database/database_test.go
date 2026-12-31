@@ -48,7 +48,6 @@ func TestOpen_CreatesDatabaseAndRunsMigrations(t *testing.T) {
 	assertTableExists(t, db, "schema_migrations")
 
 	for _, idx := range []string{
-		"idx_books_genre_id",
 		"idx_books_uploaded_date",
 		"idx_books_isbn",
 		"idx_books_pinned",
@@ -56,9 +55,11 @@ func TestOpen_CreatesDatabaseAndRunsMigrations(t *testing.T) {
 		assertIndexExists(t, db, idx)
 	}
 
-	var version string
-	if err := db.QueryRow(`SELECT version FROM schema_migrations WHERE version = ?`, "0001_create_books").Scan(&version); err != nil {
-		t.Fatalf("migration version not recorded: %v", err)
+	for _, version := range []string{"0001_create_books", "0002_books_remove_genre_id_unique_isbn"} {
+		var got string
+		if err := db.QueryRow(`SELECT version FROM schema_migrations WHERE version = ?`, version).Scan(&got); err != nil {
+			t.Fatalf("migration version %q not recorded: %v", version, err)
+		}
 	}
 }
 
@@ -98,8 +99,8 @@ func TestOpen_IsIdempotent(t *testing.T) {
 	if err := db2.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatalf("count migrations: %v", err)
 	}
-	if count != 1 {
-		t.Fatalf("migration count = %d, want 1", count)
+	if count != 2 {
+		t.Fatalf("migration count = %d, want 2", count)
 	}
 }
 

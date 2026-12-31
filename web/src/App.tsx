@@ -1,121 +1,242 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import './App.css'
 
+type Book = {
+  id: number
+  name: string
+  isbn: string
+}
+
+const COLOR_PRESETS = ['#1a1a1a', '#6b6b6b', '#b22222', '#1f4e79', '#2e6b3a', '#b56a00']
+
+type Status = {
+  type: 'idle' | 'loading' | 'success' | 'error'
+  message: string
+}
+
+type BooksStatus = 'loading' | 'error' | 'ready'
+
+type BooksResponse = {
+  books?: Book[]
+  error?: string
+}
+
+type UploadResponse = {
+  message?: string
+  error?: string
+  book?: Book
+}
+
 function App() {
-  const [count, setCount] = useState(0)
+  const [showForm, setShowForm] = useState(false)
+  const [selectedColor, setSelectedColor] = useState(COLOR_PRESETS[0])
+  const [status, setStatus] = useState<Status>({ type: 'idle', message: '' })
+  const [books, setBooks] = useState<Book[]>([])
+  const [booksStatus, setBooksStatus] = useState<BooksStatus>('loading')
+  const [booksError, setBooksError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadBooks() {
+      setBooksStatus('loading')
+      setBooksError('')
+      try {
+        const response = await fetch('/api/books')
+        const data = (await response.json().catch(() => null)) as BooksResponse | null
+
+        if (!response.ok) {
+          if (!cancelled) {
+            setBooksStatus('error')
+            setBooksError(data?.error || 'Could not load books.')
+          }
+          return
+        }
+
+        if (!cancelled) {
+          setBooks(Array.isArray(data?.books) ? data.books : [])
+          setBooksStatus('ready')
+        }
+      } catch {
+        if (!cancelled) {
+          setBooksStatus('error')
+          setBooksError('Could not connect to the server.')
+        }
+      }
+    }
+
+    void loadBooks()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    formData.set('color', selectedColor)
+
+    setStatus({ type: 'loading', message: 'Uploading...' })
+
+    try {
+      const response = await fetch('/api/books', {
+        method: 'POST',
+        body: formData,
+      })
+
+      const data = (await response.json().catch(() => null)) as UploadResponse | null
+
+      if (!response.ok) {
+        setStatus({
+          type: 'error',
+          message: data?.error || 'Upload failed.',
+        })
+        return
+      }
+
+      const created = data?.book
+      if (created && typeof created.id === 'number') {
+        setBooks((prev) => [created, ...prev.filter((b) => b.id !== created.id)])
+        setBooksStatus('ready')
+        setBooksError('')
+      }
+
+      setStatus({
+        type: 'success',
+        message: data?.message || 'Book uploaded successfully.',
+      })
+      form.reset()
+      setSelectedColor(COLOR_PRESETS[0])
+    } catch {
+      setStatus({
+        type: 'error',
+        message: 'Could not connect to the server.',
+      })
+    }
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main className="app">
+      <header className="page-header">
+        <h1>okBooks</h1>
+      </header>
+
+      <section className="section">
+        <div className="section-header">
+          <h2>Book Upload</h2>
+          <button type="button" onClick={() => setShowForm((v) => !v)}>
+            {showForm ? 'Close' : 'Upload Book'}
+          </button>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+
+        {showForm && (
+          <form className="upload-form" onSubmit={handleSubmit}>
+            <label className="field">
+              <span>Name</span>
+              <input type="text" name="name" required />
+            </label>
+
+            <label className="field">
+              <span>Note</span>
+              <textarea name="note" rows={3} />
+            </label>
+
+            <label className="field">
+              <span>Year</span>
+              <input type="number" name="year" min="0" max="9999" />
+            </label>
+
+            <label className="field">
+              <span>Genre</span>
+              <input type="text" name="genre" required />
+            </label>
+
+            <div className="field">
+              <span>Color</span>
+              <div className="color-presets">
+                {COLOR_PRESETS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    className={`color-swatch${selectedColor === color ? ' selected' : ''}`}
+                    style={{ backgroundColor: color }}
+                    aria-label={`Select color ${color}`}
+                    aria-pressed={selectedColor === color}
+                    onClick={() => setSelectedColor(color)}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <label className="field">
+              <span>ISBN</span>
+              <input type="text" name="isbn" required />
+            </label>
+
+            <label className="field">
+              <span>File</span>
+              <input type="file" name="file" required />
+            </label>
+
+            <label className="field">
+              <span>Pages</span>
+              <input type="number" name="pages" min="1" required />
+            </label>
+
+            <div className="form-actions">
+              <button type="submit" disabled={status.type === 'loading'}>
+                {status.type === 'loading' ? 'Uploading...' : 'Save'}
+              </button>
+            </div>
+
+            {status.message && (
+              <p className="status-message" role="status">
+                {status.message}
+              </p>
+            )}
+          </form>
+        )}
+      </section>
+
+      <section className="section">
+        <div className="section-header">
+          <h2>Books</h2>
+          <button type="button">Export</button>
+        </div>
+
+        {booksStatus === 'loading' && <p className="list-message">Loading books...</p>}
+
+        {booksStatus === 'error' && (
+          <p className="list-message" role="alert">
+            {booksError || 'Could not load books.'}
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+        )}
 
-      <div className="ticks"></div>
+        {booksStatus === 'ready' && books.length === 0 && (
+          <p className="list-message">No books yet.</p>
+        )}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
+        {booksStatus === 'ready' && books.length > 0 && (
+          <ul className="book-list">
+            {books.map((book) => (
+              <li key={book.id} className="book-item">
+                <span className="book-name">
+                  {book.name} ({book.isbn})
+                </span>
+                <div className="book-actions">
+                  <button type="button">View</button>
+                  <button type="button">Edit</button>
+                  <button type="button">Download</button>
+                  <button type="button">Delete</button>
+                </div>
+              </li>
+            ))}
           </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+        )}
       </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 
